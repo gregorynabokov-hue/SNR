@@ -5,7 +5,7 @@
 let ADMIN_PW='';
 const isAdmin=()=>!!(S.admin&&ADMIN_PW&&!S.preview);
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const APP_VER='11.2.6';const BASES=['shield','booster','peak','reset','custom'];
+const APP_VER='11.2.7';const BASES=['shield','booster','peak','reset','custom'];
 const baseName=b=>PR[b]?PR[b].n:'Собственный протокол';const SHARED_API='https://snr-os-scenario.gregorynabokov.workers.dev';const KEY='snr_os_v1', PROBE=30;let LEN=180;
 const S=Object.assign({courses:[],base:null,hr:[],disc:[],vuln:null,plan:null,done:{},log:[],scans:[],lv:{shield:.15,booster:.3,peak:.3},cam:false,set:{vol:.8,len:180,vib:1},seen:0},JSON.parse(localStorage.getItem(KEY)||'{}'));
 const save=()=>localStorage.setItem(KEY,JSON.stringify(S));
@@ -257,27 +257,31 @@ function sessionRun(p,test){document.body.classList.add('run');const base=metaOf
   setTimeout(()=>{if(c.alive){(SET[base]||SET.custom)(c);if(cust)startLayers(cust)}},50); // orb: старт с scale(.45) из CSS
   const pg=$('#pg');pg.style.transition=`width ${LEN}s linear`;requestAnimationFrame(()=>pg.style.width='100%');
   iv=setInterval(()=>{if(Date.now()-t0>=LEN*1000)end()},500);startTimeline(c,cust,t0)})}
-let CUST_AUDIO=null;
+let CUST_AUDIO=null,CUST_AUDIO_URL=null,CUST_AUDIO_RUN=0;
 function startLayers(cust){
- const snd=cust.sound||[],vis=cust.visual||[];
- if(snd.includes('гул')){const g=A.crowd();g.gain.value=.35;A.every(()=>{if(g.mod)g.mod.gain.setTargetAtTime(.25+Math.random()*.75,A.ctx.currentTime,.09)},170)}
- if(snd.includes('тиканье'))A.every(()=>A.tock(.18),1000);
- if(snd.includes('шелест'))A.every(()=>{const n=A.noise('white'),f=A.filt('bandpass',4500,.9),g=A.gain(0);n.connect(f);f.connect(g);
+ if(!cust)return Promise.resolve(false);stopLayers();
+ const snd=Array.isArray(cust.sound)?cust.sound.map(x=>String(x).toLowerCase()):[],vis=Array.isArray(cust.visual)?cust.visual.map(x=>String(x).toLowerCase()):[];
+ const has=(re)=>snd.some(x=>re.test(x));
+ if(has(/гул|шум|толп|кафе/)){const g=A.crowd();g.gain.value=.35;A.every(()=>{if(g.mod)g.mod.gain.setTargetAtTime(.25+Math.random()*.75,A.ctx.currentTime,.09)},170)}
+ if(has(/тик|час/))A.every(()=>A.tock(.18),1000);
+ if(has(/шелест|листь|ветер/))A.every(()=>{const n=A.noise('white'),f=A.filt('bandpass',4500,.9),g=A.gain(0);n.connect(f);f.connect(g);
   const t=A.ctx.currentTime;g.gain.setValueAtTime(.05,t);g.gain.exponentialRampToValueAtTime(.0001,t+.15);setTimeout(()=>{try{n.stop()}catch(e){}},200)},600);
- if(snd.includes('дыхание'))A.every(()=>A.tone(220,1.2,.03),3000);
- if(vis.includes('мягкое свечение'))document.body.insertAdjacentHTML('beforeend','<div class="vis v1 custom-glow"></div>');
- if(cust.sound_file)playLinkedFile(cust.sound_file)}
+ if(has(/дых|тон/))A.every(()=>A.tone(220,1.2,.03),3000);
+ if(vis.some(x=>x.includes('мягкое свечение')))document.body.insertAdjacentHTML('beforeend','<div class="vis v1 custom-glow"></div>');
+ return cust.sound_file?playLinkedFile(cust.sound_file):Promise.resolve(snd.some(x=>/гул|шум|толп|кафе|тик|час|шелест|листь|ветер|дых|тон/i.test(x)));
+}
 async function playLinkedFile(id){
+ const run=++CUST_AUDIO_RUN;let url=null,localUrl=false;
  try{const remote=(S.pubFiles||[]).find(f=>f.id===id);
-  let url=null;
-  if(remote)url=SHARED_API+'/files/'+id;
-  else{const db=await libDB();const rec=await new Promise(res=>{const q=db.transaction('files').objectStore('files').get(id);q.onsuccess=()=>res(q.result)});
-   if(rec)url=URL.createObjectURL(rec.blob)}
-  if(!url)return;
-  CUST_AUDIO=new Audio(url);CUST_AUDIO.loop=true;CUST_AUDIO.volume=.5;CUST_AUDIO.play().catch(()=>{})}catch(e){}}
+  if(remote)url=SHARED_API+'/files/'+encodeURIComponent(id);
+  else{const db=await libDB();const rec=await getRec(db,id);if(rec&&rec.blob){url=URL.createObjectURL(rec.blob);localUrl=true}}
+  if(!url||run!==CUST_AUDIO_RUN){if(localUrl&&url)URL.revokeObjectURL(url);return false}
+  const audio=new Audio(url);audio.loop=true;audio.volume=.5;CUST_AUDIO=audio;if(localUrl)CUST_AUDIO_URL=url;
+  await audio.play();if(run!==CUST_AUDIO_RUN){audio.pause();if(localUrl)URL.revokeObjectURL(url);return false}return true
+ }catch(e){if(localUrl&&url)URL.revokeObjectURL(url);if(CUST_AUDIO&&run===CUST_AUDIO_RUN)CUST_AUDIO=null;console.warn('Не удалось воспроизвести аудиослой',e);return false}}
 function stopLayers(){
- document.querySelectorAll('.custom-glow').forEach(e=>e.remove());
- if(CUST_AUDIO){CUST_AUDIO.pause();CUST_AUDIO=null}}
+ CUST_AUDIO_RUN++;document.querySelectorAll('.custom-glow').forEach(e=>e.remove());
+ if(CUST_AUDIO){CUST_AUDIO.pause();CUST_AUDIO=null}if(CUST_AUDIO_URL){URL.revokeObjectURL(CUST_AUDIO_URL);CUST_AUDIO_URL=null}}
 function startTimeline(c,cust,t0){
  if(!cust||!cust.timeline||!cust.timeline.length)return;
  c.tlTimer=setInterval(()=>{
@@ -564,6 +568,8 @@ function libDB(){return new Promise((res,rej)=>{const r=indexedDB.open('snr-lib'
 async function libAll(kind){const db=await libDB();return new Promise(res=>{const q=db.transaction('files').objectStore('files').getAll();q.onsuccess=()=>res(q.result.filter(x=>x.kind===kind))})}
 async function libAdd(kind,file){const db=await libDB();const rec={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),kind,name:file.name,type:file.type,size:file.size,blob:file};
  return new Promise((res,rej)=>{const t=db.transaction('files','readwrite');t.objectStore('files').put(rec);t.oncomplete=()=>res(rec);t.onerror=()=>rej(t.error)})}
+const isAudioFile=f=>/^audio\//i.test(f?.type||'')||/\.(mp3|wav|m4a|aac|ogg|opus|flac|webm)$/i.test(f?.name||'');
+async function libAudio(){const [sound,media]=await Promise.all([libAll('sound'),libAll('media')]);const out=new Map();[...sound,...media.filter(isAudioFile)].forEach(f=>out.set(f.id,f));return [...out.values()]}
 async function libDel(id){const db=await libDB();return new Promise(res=>{const t=db.transaction('files','readwrite');t.objectStore('files').delete(id);t.oncomplete=()=>res()})}
 const LIB_SUBS={sound:'Звуки',media:'Картинки и видео'};
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
@@ -577,24 +583,26 @@ async function lib(sub='proto'){
     <div class="pbtns"><button class="icon" data-play="${x.id}" title="Тест (не учитывается в статистике)">▶</button><button class="icon" data-pen="${x.id}" title="Редактировать с ИИ">✎</button></div></div>`).join('');
   html(`<h2>Библиотека</h2>${tabs}<div class="card"><h3>Опубликовать для всех пользователей</h3><p class="m">Протоколы попадают пользователям после публикации. Нажмите, когда протокол готов.</p><button id="pubP">Опубликовать библиотеку</button><p class="m" id="pubPM"></p></div><div class="card"><h3>Добавить протокол из JSON</h3><p class="m">Вставьте протокол в формате JSON (name, base, steps, sound, visual, duration_s, stop_if_discomfort, timeline) и нажмите «Добавить».</p><textarea id="impJ" rows="6"></textarea><button id="impB" class="ghost">Добавить</button><p class="m" id="impM"></p></div>${bcards}${ccards}`);
  }else{
-  const files=await libAll(sub);
+  const files=sub==='sound'?await libAudio():await libAll(sub);
   html(`<h2>Библиотека</h2>${tabs}<div class="card"><h3>${LIB_SUBS[sub]}</h3><p class="m">Файлы хранятся на этом устройстве. Чтобы пользователи получали их, нужен сервер хранения (следующий шаг).</p>
    <input type="file" id="up" accept="${sub==='sound'?'audio/*':'image/*,video/*'}"><input type="file" id="replIn" hidden></div>
    <div class="card"><h3>Опубликовать для всех пользователей</h3><p class="m">Публикуются одобренные протоколы и список файлов. Файлы загружаются на сервер вместе с публикацией.</p><button id="pubL">Опубликовать библиотеку</button><p class="m" id="pubM"></p></div>
    ${sub==='sound'?`<div class="card"><h3>Звук для протокола</h3><select id="lnkP">${(S.library||[]).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><select id="lnkF">${files.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select><button id="lnkB" class="ghost">Привязать</button><p class="m">Сейчас привязано: ${(S.library||[]).filter(p=>p.sound_file).map(p=>esc(p.name)+' ← '+esc((files.find(f=>f.id===p.sound_file)||{name:'файл удалён'}).name)).join('; ')||'ничего'}</p></div>`:''}`+
-   (files.length?files.map(f=>`<div class="card"><b>${esc(f.name)}</b><span class="m">${(f.size/1024).toFixed(0)} КБ</span>${previewMedia(f)}${(f.type||'').startsWith('audio')?`<button class="ghost" data-trans="${f.id}">Расшифровать</button>`:''}<button class="ghost" data-repl="${f.id}">Заменить</button>${(f.type||'').startsWith('audio')?`<button class="ghost" data-trim="${f.id}">Обрезать</button>`:''}${(f.type||'').startsWith('image')?`<button class="ghost" data-trim="${f.id}">Обрезать</button>`:''}<button class="ghost" data-del="${f.id}">Удалить</button></div>`).join(''):'<p class="m">Файлов пока нет.</p>'));
+   (files.length?files.map(f=>`<div class="card"><b>${esc(f.name)}</b><span class="m">${(f.size/1024).toFixed(0)} КБ</span>${previewMedia(f)}${isAudioFile(f)?`<button class="ghost" data-trans="${f.id}">Расшифровать</button>`:''}<button class="ghost" data-repl="${f.id}">Заменить</button>${isAudioFile(f)?`<button class="ghost" data-trim="${f.id}">Обрезать</button>`:''}${(f.type||'').startsWith('image')?`<button class="ghost" data-trim="${f.id}">Обрезать</button>`:''}<button class="ghost" data-del="${f.id}">Удалить</button></div>`).join(''):'<p class="m">Файлов пока нет.</p>'));
   $('#up').onchange=async e=>{const f=e.target.files[0];if(!f)return;await libAdd(sub,f);lib(sub)};
   $('#pubL').onclick=async()=>{$('#pubM').textContent='Публикую…';try{await publishLibrary();$('#pubM').textContent='Опубликовано.'}catch(e){$('#pubM').textContent='Не удалось: '+e.message}};
-  if($('#lnkB'))$('#lnkB').onclick=async()=>{const p=(S.library||[]).find(x=>x.id===$('#lnkP').value);if(!p){$('#pubM').textContent='Сначала создайте протокол: в студии (ИИ) или на вкладке «Протоколы».';return}if(!$('#lnkF').value){$('#pubM').textContent='Сначала загрузите звук.';return}p.sound_file=$('#lnkF').value;const fr=(await libAll('sound')).find(x=>x.id===p.sound_file);if(fr&&fr.segments&&fr.segments.length)p.timeline=segsToTl(fr.segments);save();lib('sound');$('#pubM').textContent='Привязано к «'+p.name+'». Опубликуйте библиотеку.'};
+  if($('#lnkB'))$('#lnkB').onclick=async()=>{const p=(S.library||[]).find(x=>x.id===$('#lnkP').value);if(!p){$('#pubM').textContent='Сначала создайте протокол: в студии (ИИ) или на вкладке «Протоколы».';return}if(!$('#lnkF').value){$('#pubM').textContent='Сначала загрузите звук.';return}p.sound_file=$('#lnkF').value;const fr=(await libAudio()).find(x=>x.id===p.sound_file);if(fr&&fr.segments&&fr.segments.length)p.timeline=segsToTl(fr.segments);save();lib('sound');$('#pubM').textContent='Привязано к «'+p.name+'». Опубликуйте библиотеку.'};
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await libDel(b.dataset.del);lib(sub)});
   document.querySelectorAll('[data-trans]').forEach(b=>b.onclick=async()=>{const rec=files.find(x=>x.id===b.dataset.trans);if(!rec)return;
-   if(rec.blob.size>6000000){alert('Файл больше 6 МБ, расшифровка не поддерживается.');return}
-   try{const segs=(await callAdmin({action:'transcribe',audio:toB64(await rec.blob.arrayBuffer()),mime:rec.type,name:rec.name})).segments||[];
-    await libSetSegments(rec.id,segs);$('#pubM').textContent='Расшифровано: '+segs.length+' фраз с отметками времени.';lib(sub)}
-   catch(e){$('#pubM').textContent=e.message==='auth'?'Сессия истекла, войдите заново.':'Не удалось расшифровать. Проверьте, что провайдер поддерживает расшифровку.'}});
+   const status=$('#pubM');if(!rec.blob||!rec.blob.size){if(status)status.textContent='Не удалось прочитать аудиофайл.';return}
+   if(rec.blob.size>6000000){if(status)status.textContent='Файл больше 6 МБ; для расшифровки выберите файл меньшего размера.';return}
+   b.disabled=true;b.textContent='Расшифровываю…';if(status)status.textContent='Отправляю аудио на сервер расшифровки…';
+   try{const out=await callAdmin({action:'transcribe',audio:toB64(await rec.blob.arrayBuffer()),mime:rec.type,name:rec.name});const segs=Array.isArray(out.segments)?out.segments:[];
+    await libSetSegments(rec.id,segs);b.disabled=false;b.textContent='Расшифровать';if(status)status.textContent=segs.length?'Готово: сохранено '+segs.length+' фраз с временными отметками.':'Сервер ответил, но текстовых фрагментов не вернул.'}
+   catch(e){b.disabled=false;b.textContent='Расшифровать';if(status)status.textContent=e.message==='auth'?'Сессия администратора истекла: войдите заново.':e.message==='http 400'?'Сервер вернул 400: проверьте формат и длительность аудио.':e.message==='http 413'?'Сервер отклонил размер аудио (413).':e.message==='http 502'?'Сервер/провайдер расшифровки вернул 502. Проверьте настройки и Deploy Worker.':'Ошибка расшифровки: '+e.message}});
   document.querySelectorAll('[data-repl]').forEach(b=>b.onclick=()=>{window.__repl=b.dataset.repl;$('#replIn').click()});
   $('#replIn').onchange=async e=>{const f=e.target.files[0];if(f&&window.__repl){await libUpdate(window.__repl,f);lib(sub)}};
-  document.querySelectorAll('[data-trim]').forEach(b=>b.onclick=()=>{const f=files.find(x=>x.id===b.dataset.trim);if(f&&(f.type||'').startsWith('audio'))trimAudio(f.id);else if(f)cropImage(f.id)});
+  document.querySelectorAll('[data-trim]').forEach(b=>b.onclick=()=>{const f=files.find(x=>x.id===b.dataset.trim);if(f&&isAudioFile(f))trimAudio(f.id);else if(f)cropImage(f.id)});
  }
  document.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>lib(b.dataset.sub));
  if($('#impB'))$('#impB').onclick=()=>{let o;try{o=JSON.parse($('#impJ').value)}catch(e){$('#impM').textContent='Не похоже на JSON: '+e.message;return}
@@ -650,8 +658,10 @@ function protoEditor(id){
     <ol class="steps">${(x.steps||[]).map(t=>`<li>${esc(t)}</li>`).join('')}</ol>
     <p class="m">Основа: ${baseName(x.base)} · ${x.duration_s} с · остановка при дискомфорте ${x.stop_if_discomfort}/10</p>
     <p class="m">Звук: ${esc((x.sound||[]).join(', ')||'—')} · Визуал: ${esc((x.visual||[]).join(', ')||'—')}</p>
-    <div class="row"><select id="edSnd"></select><button id="edAtt" class="ghost">Прикрепить звук</button></div>
-    <div class="row"><button id="edDel" class="ghost">Удалить протокол</button></div></div><div class="pbtns"><button id="edPlay" class="icon" title="Тест (не учитывается в статистике)">▶</button><button id="edLayers" class="icon" title="Слушать слои">♪</button><button id="edBack" class="icon" title="Назад в библиотеку">←</button></div></div>
+   </div>
+   <div class="editor-audio"><span class="m">Звуковой файл</span><div class="editor-audio-row"><select id="edSnd" aria-label="Выберите аудиофайл"></select><button id="edAtt" type="button">Прикрепить / заменить</button><button id="edDetach" class="ghost" type="button" ${x.sound_file?'':'hidden'}>Открепить</button></div></div>
+   <div class="editor-actions"><button id="edPlay" type="button">Тест</button><button id="edLayers" class="ghost" type="button">Слушать слои</button><button id="edBack" class="ghost" type="button">Назад в библиотеку</button><button id="edDel" class="ghost" type="button">Удалить протокол</button></div>
+  </div>
    <div class="card ed-chat ${ED_COLL?'collapsed':''}">
     <div class="row"><button id="edToggle" class="ghost">${ED_COLL?'▸ Чат с ИИ':'▾ Чат с ИИ'}</button><span class="m" id="edSt"></span></div>
     <div class="ed-body">
@@ -662,17 +672,18 @@ function protoEditor(id){
    </div>
   </div>`);
  $('#edBack').onclick=()=>askExit(id);
- libAll('sound').then(fs=>{const sel=$('#edSnd');if(sel)sel.innerHTML=fs.map(f=>`<option value="${f.id}">${String(f.name).replace(/</g,'&lt;')}</option>`).join('')||'<option value="">звуков нет</option>'});
- if($('#edAtt'))$('#edAtt').onclick=async()=>{const v=$('#edSnd').value;if(!v){$('#edSt').textContent='Сначала загрузите звук во вкладке «Звуки».';return}x.sound_file=v;const fr=(await libAll('sound')).find(f=>f.id===v);if(fr&&fr.segments&&fr.segments.length)x.timeline=segsToTl(fr.segments);save();$('#edSt').textContent=x.timeline&&x.timeline.length?'Звук прикреплён, надписи взяты из расшифровки.':'Звук прикреплён. Надписей нет: нажмите «Расшифровать» в библиотеке.'};
+ libAudio().then(fs=>{const sel=$('#edSnd');if(!sel)return;sel.innerHTML='<option value="">— выберите аудиофайл —</option>'+fs.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}${f.kind==='media'?' · из медиа':''}</option>`).join('');if(x.sound_file&&fs.some(f=>f.id===x.sound_file))sel.value=x.sound_file;});
+ if($('#edAtt'))$('#edAtt').onclick=async()=>{const v=$('#edSnd').value;if(!v){$('#edSt').textContent='Сначала загрузите аудио в библиотеку.';return}const fr=(await libAudio()).find(f=>f.id===v);if(!fr){$('#edSt').textContent='Аудиофайл не найден. Обновите список и попробуйте ещё раз.';return}x.sound_file=v;if(fr.segments&&fr.segments.length)x.timeline=segsToTl(fr.segments);save();const det=$('#edDetach');if(det)det.hidden=false;$('#edSt').textContent=fr.segments&&fr.segments.length?'Звук прикреплён; надписи загружены из его расшифровки.':'Звук прикреплён. Если нужны надписи, сначала расшифруйте этот файл в библиотеке.'};
+ if($('#edDetach'))$('#edDetach').onclick=()=>{x.sound_file=null;save();const det=$('#edDetach');if(det)det.hidden=true;const sel=$('#edSnd');if(sel)sel.value='';$('#edSt').textContent='Звук откреплён. Надписи таймлайна оставлены.'};
  $('#edPlay').onclick=()=>testSession(id);
- $('#edLayers').onclick=()=>{if(!(x.sound||[]).length&&!x.sound_file){$('#edSt').textContent='В протоколе нет звуков: прикрепите звук или попросите ИИ.';return}A.init();startLayers(x);$('#edSt').textContent='Играет 12 секунд…';setTimeout(()=>{stopLayers();const e=$('#edSt');if(e)e.textContent=''},12000)};
+ $('#edLayers').onclick=async()=>{const st=$('#edSt');if(!(x.sound||[]).length&&!x.sound_file){if(st)st.textContent='В протоколе нет звуков: прикрепите аудио или добавьте звуковой слой.';return}try{A.init();if(A.ctx&&A.ctx.state==='suspended')await A.ctx.resume();if(st)st.textContent='Запускаю звуковые слои…';const played=await startLayers(x);const synth=(x.sound||[]).some(v=>/гул|шум|толп|кафе|тик|час|шелест|листь|ветер|дых|тон/i.test(String(v)));if(!played&&!synth){if(st)st.textContent='Не удалось запустить аудио. Проверьте, что файл доступен и формат поддерживается браузером.';return}if(st)st.textContent='Слои воспроизводятся 12 секунд.';setTimeout(()=>{stopLayers();const e=$('#edSt');if(e)e.textContent=''},12000)}catch(e){stopLayers();if(st)st.textContent='Не удалось запустить звук: '+(e&&e.message?e.message:'проверьте настройки браузера')}};
  $('#edDel').onclick=()=>{if(!confirm('Удалить протокол из библиотеки?'))return;S.library=(S.library||[]).filter(q=>q.id!==id);save();lib('proto')};
  $('#edToggle').onclick=()=>{ED_COLL=!ED_COLL;protoEditor(id)};
  $('#edSend').onclick=async()=>{const t=$('#edInp').value.trim();if(!t)return;
   const ctx={role:'user',content:'Текущий протокол (JSON): '+JSON.stringify({name:x.name,base:x.base,description:x.description,steps:x.steps,sound:x.sound,visual:x.visual,duration_s:x.duration_s,stop_if_discomfort:x.stop_if_discomfort})+'. Внеси изменения по просьбе администратора и верни блок ```json с протоколом целиком.'};
   const list=S.edChat[id]||[];list.push({role:'user',content:t});S.edChat[id]=list;save();
   $('#edSt').textContent='ИИ думает…';
-  try{const fs=await libAll('sound');const r=await callAdmin({action:'chat',mode:'create',messages:[ctx,...list.slice(-18).map(m=>({role:m.role,content:m.content}))],files:fs.map(f=>({id:f.id,name:f.name})),protocols:[{id:x.id,name:x.name}]});
+  try{const fs=await libAudio();const r=await callAdmin({action:'chat',mode:'create',messages:[ctx,...list.slice(-18).map(m=>({role:m.role,content:m.content}))],files:fs.map(f=>({id:f.id,name:f.name})),protocols:[{id:x.id,name:x.name}]});
    let attachMsg='';if(r.attach){applyAttach(r.attach,fs);attachMsg=$('#edSt')?$('#edSt').textContent:''}
    list.push({role:'assistant',content:r.reply||'(пусто)'});
    if(r.proposal){applyDraft(x,r.proposal);list.push({role:'assistant',content:'Черновик обновлён и сохранён.'})}
@@ -833,7 +844,7 @@ async function sendMsg(text,opts={}){
  C.msgs.push({role:'user',content:text,hidden:!!opts.hidden});
  if(C.title==='Новый чат'&&!opts.hidden)C.title=text.slice(0,40);
  save();aiScreen(k);$('#sst').textContent='ИИ думает…';
- try{const fullFiles=await libAll('sound');const r=await callAdmin({action:'chat',mode:k==='create'?'create':'chat',messages:C.msgs.slice(-20).map(m=>({role:m.role,content:m.content})),files:fullFiles.map(x=>({id:x.id,name:x.name})),protocols:(S.library||[]).map(x=>({id:x.id,name:x.name}))});
+ try{const fullFiles=await libAudio();const r=await callAdmin({action:'chat',mode:k==='create'?'create':'chat',messages:C.msgs.slice(-20).map(m=>({role:m.role,content:m.content})),files:fullFiles.map(x=>({id:x.id,name:x.name})),protocols:(S.library||[]).map(x=>({id:x.id,name:x.name}))});
   C.msgs.push({role:'assistant',content:r.reply||'(пустой ответ)',proposal:r.proposal||null,assets:r.assets||null,ideas:r.ideas||null});C.msgs=C.msgs.slice(-40);C.t=Date.now();
   if(r.proposal){saveProposal(r.proposal);$('#sst')&&($('#sst').textContent='')}
   save();aiScreen(k);
@@ -877,7 +888,7 @@ function aiScreen(k){
   rec.onresult=e=>{$('#inp').value+=e.results[0][0].transcript};rec.onerror=()=>{$('#sst').textContent='Голос не распознан.'};rec.start();$('#sst').textContent='Говорите…'};
  $('#att').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   if(/text\/|json|\.md$|\.txt$/.test(f.type+' '+f.name)){const t=(await f.text()).slice(0,4000);sendMsg('Вложение «'+f.name+'»:\n'+t)}
-  else{await libAdd('media',f);$('#sst').textContent='Файл сохранён в библиотеку: '+f.name}};
+  else{const kind=isAudioFile(f)?'sound':'media';await libAdd(kind,f);$('#sst').textContent=kind==='sound'?'Аудиофайл сохранён в библиотеку звуков: '+f.name:'Файл сохранён в библиотеку: '+f.name}};
  document.querySelectorAll('[data-idea]').forEach(b=>b.onclick=()=>{const [i,j]=b.dataset.idea.split(':').map(Number);const d=C.msgs[i].ideas[j];sendMsg('Выбрана идея «'+d.name+'». Сделай прототип протокола и спроси, нужен ли звук или картинка.')});
  document.querySelectorAll('[data-asset]').forEach(inp=>inp.onchange=async e=>{const f=e.target.files[0];if(!f)return;const [i,j]=inp.dataset.asset.split(':').map(Number);
   const a=C.msgs[i].assets[j];const rec=await libAdd(a.kind==='sound'?'sound':'media',f);const P=lastSavedFor(C);

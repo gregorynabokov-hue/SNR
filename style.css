@@ -139,3 +139,14 @@ label.chk{display:flex;align-items:center;gap:6px;padding:4px 0}
 #chat{max-height:52vh;overflow-y:auto;padding-right:6px}
 .tl-list{padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:.92rem}
 @media (max-width:639px){.side.open{position:absolute;z-index:6;top:0;left:0;width:240px;max-height:70vh;background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:10px}}
+
+/* v11.2.7: editor controls wrap cleanly; long protocol names never overflow. */
+.pcard,.pcard .ptext{min-width:0}
+.pcard h3,.pcard p,.ed-preview .steps,.ed-preview .m{overflow-wrap:anywhere;word-break:break-word}
+.ed-preview{display:block;min-width:0;overflow:hidden}
+.editor-audio{display:grid;gap:6px;margin-top:14px;min-width:0}
+.editor-audio-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.editor-audio-row select{flex:1 1 220px;min-width:0;max-width:100%}
+.editor-audio-row button{flex:0 1 auto;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.editor-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;min-width:0}
+.editor-actions button{flex:1 1 145px;min-width:0;white-space:normal;overflow-wrap:anywhere}
