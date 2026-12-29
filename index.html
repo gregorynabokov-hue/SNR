@@ -2,19 +2,38 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: https://snr-os-scenario.gregorynabokov.workers.dev/files/; connect-src 'self' https://snr-os-scenario.gregorynabokov.workers.dev/library https://snr-os-scenario.gregorynabokov.workers.dev/admin-check">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1E1D2E">
+<meta name="theme-color" content="#121119">
+<meta name="description" content="Персональный курс СНР OS: сенсорный профиль, короткие тренировки дыхания и внимания, дневник пульса.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="interface.css">
 <title>СНР OS</title>
 </head>
 <body>
-<main id="app"></main>
-<nav id="tabs" aria-label="Разделы"><button data-t="home" class="on">Главная</button><button data-t="stats">Аналитика</button><button data-t="set">Настройки</button><button data-t="lib" hidden>Библиотека</button><button data-t="ai" hidden>ИИ</button></nav>
+<header id="mast" hidden>
+ <div class="mast-inner">
+  <button class="brand" id="brand" aria-label="СНР OS — на главную">
+   <svg viewBox="0 0 44 40" fill="none" stroke="currentColor" stroke-width="3.8" stroke-linecap="round" aria-hidden="true"><path d="M3 18v4m6-10v16m6-21v26m6-20v14m6-23v32m6-25v18m6-13v8"/></svg>
+   <span>СНР <b>OS</b></span>
+  </button>
+  <nav id="tabs" aria-label="Разделы"><button data-t="home" class="on">Главная</button><button data-t="stats">Аналитика</button><button data-t="set">Настройки</button><button data-t="lib" hidden>Библиотека</button></nav>
+  <div class="tools"><button id="sensor"></button><button id="theme"></button><button id="account" aria-label="Мой аккаунт" title="Мой аккаунт"></button></div>
+ </div>
+</header>
+<p id="storageStatus" class="toast" role="alert" hidden></p>
+<main id="app" tabindex="-1"></main>
+<dialog id="guide" aria-labelledby="guideTitle"></dialog>
+<noscript>Чтобы открыть СНР OS, включите JavaScript в браузере.</noscript>
+<script src="landscape.js" defer></script>
+<script src="interface.js" defer></script>
+<script src="accounts.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>

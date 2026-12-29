@@ -75,16 +75,6 @@ details summary{color:var(--link)}
 .path .dn{font-size:.7rem;opacity:.75}
 #tabs button{flex:1 1 0;min-width:0;font-size:.82rem;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-.ai-wrap{position:relative;display:flex;gap:10px}
-.side{display:none;position:absolute;z-index:5;top:0;left:0;width:230px;max-height:70vh;overflow:auto;background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:10px;flex-direction:column;gap:6px}
-.side.open{display:flex}
-.citem{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.9rem}
-.citem span{cursor:pointer;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.citem.on span{color:var(--link);font-weight:600}
-.ai-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
-.msg{display:flex;flex-direction:column;gap:6px}
-.msg.user p{background:var(--sf);border-radius:12px;padding:8px 10px}
-
 .adminbar{display:flex;align-items:center;gap:10px;font-size:.9rem;color:var(--mu)}
 .switch{position:relative;display:inline-block;width:46px;height:26px;flex:0 0 46px}
 .switch input{opacity:0;width:0;height:0}
@@ -99,11 +89,6 @@ details summary{color:var(--link)}
 .ptext{flex:1;min-width:0}
 .pbtns{display:flex;flex-direction:column;gap:8px;flex:0 0 auto}
 .icon{min-width:44px;min-height:44px;padding:0;border-radius:12px;font-size:1.1rem}
-.ed-wrap{display:flex;flex-direction:column;gap:12px}
-.ed-chat.collapsed .ed-body{display:none}
-.ed-body{display:flex;flex-direction:column;gap:10px;margin-top:8px}
-#edMsgs{max-height:40vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
-
 /* v11.1: поля ввода в цветах темы */
 input:not([type=checkbox]):not([type=range]):not([type=file]):not(.switch input),
 textarea,
@@ -127,15 +112,4 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--ac);vertical-alig
 label{color:var(--tx)}
 label.chk{display:flex;align-items:center;gap:6px;padding:4px 0}
 
-.idea{border-color:var(--ac)}
 #ecgh{min-height:1.2em}
-
-/* v11.3: чаты и таймлайн */
-.ai-wrap{position:static}
-.side{position:static;width:200px;flex:0 0 200px;max-height:none;display:none}
-.side.open{display:flex}
-.chat-head{position:sticky;top:0;z-index:4;background:var(--bg);padding:6px 0;flex-wrap:nowrap}
-.chat-sel{flex:1;min-width:0;min-height:40px;padding:6px 10px}
-#chat{max-height:52vh;overflow-y:auto;padding-right:6px}
-.tl-list{padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:.92rem}
-@media (max-width:639px){.side.open{position:absolute;z-index:6;top:0;left:0;width:240px;max-height:70vh;background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:10px}}
