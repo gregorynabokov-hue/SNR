@@ -116,6 +116,19 @@ input[type=range]{min-height:28px}#wipe{color:var(--wr);width:100%}#st:empty{dis
 @media(max-width:500px){.card .row:has(#csv){display:grid;grid-template-columns:1fr}.run .lbl{font-size:1.12rem}.run .session-foot{gap:10px}.run #app{gap:12px}}
 
 /* Аккаунт */
+.sens{width:54px;flex:none}
+#ask{align-self:flex-start;text-align:left;gap:13px;max-width:100%;white-space:normal}
+#ask strong{display:block;color:var(--tx);font-size:1.15rem;overflow-wrap:anywhere}
+#ask small{display:block;font-size:.9rem;margin-top:3px}
+#guideTitle{margin-right:auto}
+.topics,#askSens{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.topics button{padding:8px 13px;min-height:38px;font-size:.87rem;border-radius:24px}
+#askSens input{flex:1 1 170px;min-width:0}
+#askSens button{flex:auto}
+.identity input[type=text],#askSens input,.auth-form input[type=text]{width:100%;padding:12px;border:1px solid var(--ln2);border-radius:12px;background:var(--bg);color:var(--tx);font:inherit;font-size:1rem}
+.identity input[type=text],#sensAction{margin-top:8px}
+#reply,#bst,#guide{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){.sens .eyes{transform-origin:center;animation:blink 5s infinite}#ask:hover .sens{transform:rotate(-8deg)}@keyframes blink{0%,93%,97%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}}}
 main[tabindex="-1"]:focus{outline:none}
 main[data-page=auth]{min-height:100svh;justify-content:center;max-width:960px;padding: max(26px,env(safe-area-inset-top)) 0 max(26px,env(safe-area-inset-bottom))}
 .auth-box{display:grid;grid-template-columns:1fr 1.1fr;border-radius:28px;overflow:hidden;background:var(--sf);border:1px solid var(--ln);box-shadow:0 24px 80px #09081b4a}

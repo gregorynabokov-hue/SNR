@@ -5,7 +5,7 @@
 let ADMIN_PW='';
 const isAdmin=()=>!!(S.admin&&ADMIN_PW&&!S.preview);
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const APP_VER='13.0.0';const BASES=['shield','booster','peak','reset','custom'];
+const APP_VER='13.1.0';const BASES=['shield','booster','peak','reset','custom'];
 const baseName=b=>PR[b]?PR[b].n:'Собственный протокол';const SHARED_API='https://snr-os-scenario.gregorynabokov.workers.dev';const PROBE=30;
 let S=null;
 function storageNotice(text){const el=document.querySelector('#storageStatus');el.hidden=!text;el.textContent=text}
@@ -18,6 +18,8 @@ function restoreState(d){
   d.scans.some(x=>x.raw!=null&&!Array.isArray(x.raw))||
   ['courses','pub','library','pubFiles','schedule','tests'].some(k=>d[k]!=null&&!list(d[k])))throw Error('Неверный формат данных СНР OS');
  const set={vol:d.set?.vol??.8,vib:d.set?.vib??1,theme:d.set?.theme,minutes:d.set?.minutes};
+ for(const key of ['name','address'])set[key]=typeof d.set?.[key]==='string'?d.set[key].trim().slice(0,60):'';
+ set.voice=d.set?.voice===true;
  if(![1,3,5].includes(set.minutes))set.minutes=1;
  if(!Number.isFinite(set.vol)||set.vol<0||set.vol>1)set.vol=.8;
  // Переносим только данные приложения: старые чаты, адреса сервисов и права администратора в профиль не попадают.
@@ -112,22 +114,64 @@ const R={buf:[],generation:0,
   if(generation!==this.generation)return null;const r=this.bpm();this.stop();return r}};
 
 /* Bluetooth LE: стандартный сервис Heart Rate (0x180D / 0x2A37). Chrome на Android и ПК. */
-const HRM={dev:null,last:null,n:0,
+const HRM={dev:null,last:null,busy:false,ready:false,message:'Не подключён',
+ render(){
+  const control=$('#bc');if(!control)return;
+  control.disabled=this.busy||!navigator.bluetooth;
+  control.textContent=this.busy?'Подключение…':this.connected()?'Отключить':'Подключить датчик';
+  control.classList.toggle('ghost',this.connected());
+  $('#bst').textContent=navigator.bluetooth?this.status():'Bluetooth недоступен в этом браузере. Пульс можно вводить вручную.';
+ },
+ release(){
+  this.events?.abort();clearTimeout(this.watch);this.last=null;this.ready=false;
+  if(this.dev?.gatt?.connected)this.dev.gatt.disconnect();
+  this.dev=null;
+ },
  async connect(){
-  if(!navigator.bluetooth)throw new Error('Bluetooth недоступен в этом браузере');
-  this.dev=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']},{namePrefix:'SNR'}],optionalServices:['heart_rate']});
-  this.last=null;this.n=0;
-  const dev=this.dev;
-  dev.addEventListener('gattserverdisconnected',e=>{if(e.target!==this.dev)return;this.last=null;updateTools();if($('#bst')){$('#bst').textContent='Датчик отключён';$('#bc').textContent='Подключить датчик'}if(window.__abort)window.__abort('Датчик отключился. Занятие остановлено.')});
-  const srv=await this.dev.gatt.connect();
-  const ch=await (await srv.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
-  ch.addEventListener('characteristicvaluechanged',e=>{const bpm=this.parse(e.target.value);if(bpm<40||bpm>200||dev!==this.dev)return;this.n++;this.last={bpm,t:Date.now()};if($('#bst'))$('#bst').textContent=dev.name+' · '+bpm+' уд/мин'});
-  try{await ch.startNotifications()}catch(e){throw new Error('Не удалось включить уведомления от датчика: '+e.message)}
-  return this.dev.name},
- parse(dv){const flags=dv.getUint8(0);return flags&1?dv.getUint16(1,true):dv.getUint8(1)}, // bit0: 0 = uint8, 1 = uint16
+  if(this.busy)return;
+  this.busy=true;this.message='Выберите строку SNR-HR, затем нажмите «Подключить».';this.render();
+  let stage='Выбор устройства';
+  try{
+   const dev=await navigator.bluetooth.requestDevice({filters:[{services:[0x180d]},{namePrefix:'SNR'}],optionalServices:[0x180d]});
+   const step=text=>{stage=text;this.message=`${dev.name||'Датчик'} · ${text}…`;this.render()};
+   for(let attempt=0;attempt<2;attempt++){
+    this.dev=dev;this.events=new AbortController();const {signal}=this.events;
+    try{
+     step('Соединение GATT');
+     const server=dev.gatt.connected?dev.gatt:await dev.gatt.connect();
+     step('Сервис пульса 0x180D');const service=await server.getPrimaryService(0x180d);
+     step('Измерения 0x2A37');const ch=await service.getCharacteristic(0x2a37);
+     step('Подписка на уведомления 0x2902');
+     ch.addEventListener('characteristicvaluechanged',e=>{
+      const bpm=this.parse(e.target.value);
+      this.last=bpm>=40&&bpm<=200?{bpm,t:Date.now()}:null;
+      this.render();clearTimeout(this.watch);this.watch=setTimeout(()=>this.render(),5100);
+     },{signal});
+     await ch.startNotifications();
+     if(!server.connected)throw new DOMException('Соединение потеряно','NetworkError');
+     this.ready=true;
+     dev.addEventListener('gattserverdisconnected',()=>{
+      if(dev.gatt.connected)return;
+      this.release();this.message='Связь потеряна. Подключите датчик снова.';this.render();updateTools();
+      window.__abort?.('Датчик отключился. Занятие остановлено.');
+     },{signal});
+     break;
+    }catch(e){
+     this.release();
+     if(attempt||!['NetworkError','InvalidStateError','NotFoundError'].includes(e.name))throw e;
+     this.message='Повторное соединение…';this.render();await new Promise(r=>setTimeout(r,900));
+    }
+   }
+  }catch(e){
+   this.message=stage==='Выбор устройства'&&e.name==='NotFoundError'?'Выбор отменён или датчик не найден.':
+    `${stage} · ${e.name}: ${e.message} `+(stage==='Соединение GATT'?'Закройте другие подключения и перезапустите плату.':
+     stage==='Выбор устройства'?'Проверьте разрешение Bluetooth.':'Проверьте прошивку ESP32 и повторно сопрягите устройство в Windows.');
+  }finally{this.busy=false;this.render();updateTools()}
+ },
+ parse(dv){if(!dv||dv.byteLength<2)return null;return dv.getUint8(0)&1?(dv.byteLength>=3?dv.getUint16(1,true):null):dv.getUint8(1)},
  fresh(){return this.connected()&&this.last&&Date.now()-this.last.t<5000?this.last.bpm:null},
- status(){if(!this.connected())return 'не подключён';if(!this.n)return 'подключён, но пакетов с пульсом не было';const ago=this.last?Math.round((Date.now()-this.last.t)/1000):null;return 'пакетов получено: '+this.n+', последний '+(ago??'—')+' с назад, пульс '+(this.last?this.last.bpm:'—')},
- connected(){return !!this.dev?.gatt?.connected}, // HRM.connected() в интерфейсе
+ status(){if(!this.connected())return this.message;const bpm=this.fresh();return (this.dev.name||'Датчик')+' подключён · '+(bpm?bpm+' уд/мин':'нет свежего пульса. Приложите палец и подождите несколько секунд. Для ESP32 проверьте bpm в мониторе порта (115200).')},
+ connected(){return this.ready&&!!this.dev?.gatt?.connected},
 };
 // При обновлении или закрытии страницы отпускаем датчик, иначе плата остаётся подключённой и не видна для нового подключения.
 window.addEventListener('pagehide',()=>{if(previewTimer)stopPreview();closePractice();try{if(HRM.connected())HRM.dev.gatt.disconnect()}catch(e){}});
@@ -496,13 +540,15 @@ function settings(){showScreen('set');html(`<h2>Настройки</h2>
  <div class="account-id"><span>ID: <strong>${Account.id}</strong></span><button class="plain" id="copyId">Скопировать ID</button></div>
  <p class="m">Для входа на другом устройстве сохраните зашифрованную копию. Для её открытия понадобится ваш пароль.</p>
  <div class="row"><button id="bk1">Сохранить копию</button><button class="ghost" id="logout">Выйти из аккаунта</button></div></section>
+ <form class="card identity" id="identity"><h3>Профиль и Сенс</h3>${identityFields(S.set)}
+ <div class="row"><button>Сохранить профиль</button><span role="status" id="identityStatus"></span></div></form>
  <div class="card"><h3>Длительность базовых уроков</h3>${durationPicker()}<label for="vol">Громкость: <b id="vv">${Math.round(S.set.vol*100)}</b>%</label><input id="vol" type="range" min="10" max="100" value="${S.set.vol*100}">
 
  <label><input type="checkbox" id="vb" ${S.set.vib?'checked':''}> Вибрация в такт дыханию (Android)</label>
  </div>
- <details class="card"><summary>Датчик пульса (Bluetooth)</summary><p class="m" id="bst">${!navigator.bluetooth?'Bluetooth недоступен в этом браузере. Пульс можно вводить вручную.':HRM.connected()?'Подключён: '+esc(HRM.dev.name)+'. Диагностика: '+HRM.status():'Не подключён'}</p>
- <div class="row"><button id="bc" ${navigator.bluetooth?'':'disabled'} class="${HRM.connected()?'ghost':''}">${HRM.connected()?'Отключить':'Подключить датчик'}</button></div>
- <p class="m">Нагрудные ремни и часы, передающие стандартный пульс (Polar H10, Wahoo, Garmin и др.). Нужны Chrome на Android или ПК. Safari на iPhone Bluetooth в браузере не поддерживает.</p></details>
+ <details class="card"><summary>Датчик пульса (Bluetooth)</summary><p class="m" id="bst"></p>
+ <div class="row"><button id="bc"></button></div>
+ <p class="m">В Chrome на ПК или Android выберите строку SNR-HR (ESP32) или другой датчик Heart Rate, затем нажмите «Подключить». Надпись «подключено» в окне браузера ещё не означает, что сайт получает пульс.</p></details>
  <details class="card"><summary>Экспериментальные функции</summary><p class="m">Работают нестабильно, точность не проверена. Данные могут быть неверными.</p>
  <label><input type="checkbox" id="cm" ${S.cam?'checked':''}> Измерение пульса камерой: кнопка в формах и запись во время сессий</label></details>
  <details class="card"><summary>Тема</summary><div class="row"><button id="th1" class="${S.set.theme==='light'?'ghost':''}">Тёмная</button><button id="th2" class="${S.set.theme==='light'?'':'ghost'}">Светлая</button></div></details>
@@ -560,11 +606,10 @@ function settings(){showScreen('set');html(`<h2>Настройки</h2>
   let ok=false;try{ok=await adminLogin(pw)}catch(e){}
   if(!$('#alm'))return;if(ok){settings();$('#alo').closest('details').open=true}else $('#alm').textContent=pw?'Неверный пароль или нет связи с сервером.':'Введите пароль.'};$('#th2').onclick=()=>{S.set.theme='light';save();applyTheme();updateThemeButtons()};
  $('#inst').onclick=async()=>{if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;settings()};
- $('#bc').onclick=async()=>{
-  const status=$('#bst'),control=$('#bc');control.disabled=true;
-  if(HRM.connected()){HRM.dev.gatt.disconnect();settings();$('#bst').closest('details').open=true;return}
-  try{status.textContent='Поиск датчика…';await HRM.connect();updateTools();if(status.isConnected){settings();$('#bst').closest('details').open=true}}
-  catch(e){control.disabled=false;if(HRM.connected())HRM.dev.gatt.disconnect();status.textContent=e.name==='NotFoundError'?'Датчик не найден или выбор отменён.':'Не подключено: '+e.message}};
+ HRM.render();
+ $('#bc').onclick=()=>{
+  if(!HRM.connected())return HRM.connect();
+  HRM.release();HRM.message='Датчик отключён';HRM.render();updateTools()};
 
  }
 $('#tabs').onclick=e=>{const t=e.target.closest('button')?.dataset.t;if(S&&t)goTab(t)};

@@ -120,13 +120,72 @@ function otherLessons(){
  return list.length?`<details class="card"><summary>Дополнительные протоколы · ${list.length}</summary><div class="row">${list.map(x=>`<button class="ghost" data-p="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div></details>`:'';
 }
 let lake;
+function identityFields({name='',address='',voice}){
+ return `<label>Ваше имя<input type="text" autocomplete="given-name" id="personName" maxlength="60" required value="${esc(name)}"></label>
+ <label>Как вы хотите, чтобы Сенс к вам обращался?<input type="text" autocomplete="off" id="address" maxlength="60" placeholder="По умолчанию — по имени" value="${esc(address)}"></label>
+ <label class="m"><input type="checkbox" id="voice" ${voice?'checked':''}> Озвучивать приветствие при входе голосом устройства</label>`;
+}
+function identityValues(){
+ const name=$('#personName').value.trim();
+ return name?{name,address:$('#address').value.trim(),voice:$('#voice').checked}:null;
+}
+const Sens=(()=>{
+ const avatar=`<svg class="sens" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#bca5ff"/><path d="M10 35Q10 18 32 18T54 35Q54 49 32 49T10 35" fill="#292344"/><path d="M32 18V10" stroke="#292344" stroke-width="3"/><circle cx="32" cy="10" r="4" fill="#c1ffed"/><g fill="#a8fbe2" class="eyes"><rect x="20" y="27" width="6" height="10" rx="3"/><rect x="38" y="27" width="6" height="10" rx="3"/></g><path d="M28 39q4 5 8 0" stroke="#fff" fill="none" stroke-width="2" stroke-linecap="round"/></svg>`;
+ function hello(){const who=S.set.address||S.set.name;return who?`Здравствуйте, ${who}!`:'Здравствуйте!'}
+ const synth=window.speechSynthesis;
+ let pending;
+ function stop(){pending?.();synth?.cancel()}
+ window.addEventListener('pagehide',stop);
+ function greet(status,manual=false){
+  stop();if(!manual&&!S.set.voice)return;
+  const note=text=>{if(status?.isConnected)status.textContent=text};
+  const local=()=>synth?.getVoices().find(v=>v.localService&&/^ru(-|_|$)/i.test(v.lang));
+  function speak(){
+   pending?.();const voice=local();
+   if(!voice){note('Для озвучки нужен локальный русский голос устройства.');return}
+   const line=new SpeechSynthesisUtterance(hello());line.voice=voice;line.lang=voice.lang;
+   line.onerror=e=>{if(!['canceled','interrupted'].includes(e.error))note(manual?'Не удалось воспроизвести голос устройства.':'Откройте Сенса и нажмите «Послушать».')};
+   synth.speak(line);
+  }
+  if(!synth||local())return speak();
+  const ready=()=>{if(local())speak()},timer=setTimeout(speak,1800);
+  synth.addEventListener('voiceschanged',ready);
+  pending=()=>{clearTimeout(timer);synth.removeEventListener('voiceschanged',ready);pending=null};
+ }
+ const topics=[
+  ['С чего начать?',/нач|урок|скан|занят|тренир|курс/,()=>S.vuln?`Следующий урок — «${metaOf(nextLesson().proto).n}». На главной нажмите «Начать урок».`:'Начните со сканирования на главной. Понадобятся наушники и примерно шесть минут. Пульс можно вводить вручную.', 'Как проходит курс',tour],
+  ['Датчик пульса',/датчик|пульс|esp|snr-hr|bluetooth|блют|подключ/,()=>HRM.connected()?HRM.status():'Выберите SNR-HR в списке Chrome и нажмите «Подключить». Если плата занята, закройте другие вкладки и приложения, которые её используют.', 'Открыть датчик',()=>$('#sensor').click()],
+  ['Имя и голос',/имя|зовут|обращ|голос|звук|назыв|имен/,()=> 'В разделе «Профиль и Сенс» можно изменить обращение и включить приветствие вслух. Для него нужен локальный русский голос.', 'Открыть профиль',()=>{settings();$('#personName').focus()}],
+  ['Перенос аккаунта',/копи|парол|перен|аккаунт|сохран|другом устройстве/,()=> 'В настройках нажмите «Сохранить копию». На другом устройстве выберите «Восстановить из файла». Понадобится пароль от аккаунта.', 'К настройкам',()=>settings()],
+  ['Мои результаты',/результат|истори|статист|аналит|прогресс/,()=> 'В аналитике можно посмотреть историю занятий и изменения пульса.', 'К аналитике',()=>stats()]
+ ];
+ function open(){
+  const box=$('#guide');
+  box.innerHTML=`<div class="section-title">${avatar}<h2 id="guideTitle">Сенс</h2><button class="plain" id="closeSens" aria-label="Закрыть">${icon('close')}</button></div>
+   <p class="m">${esc(hello())} Я помогу разобраться в приложении. Вопросы обрабатываются на устройстве.</p>
+   <button class="plain" id="sayHello">Послушать</button><div class="topics">${topics.map(([title])=>`<button class="ghost">${title}</button>`).join('')}</div>
+   <form id="askSens"><input type="text" maxlength="180" required autocomplete="off" aria-label="Вопрос Сенсу" placeholder="Как подключить датчик?"><button>Спросить</button></form>
+   <p id="reply" role="status"></p><button id="sensAction" hidden></button>`;
+  const reply=$('#reply'),action=$('#sensAction');
+  function answer(topic){
+   reply.textContent=topic?topic[2]():'Пока я знаю только темы на кнопках выше. Выберите одну из них.';
+   action.hidden=!topic;
+   if(topic){action.textContent=topic[3];action.onclick=()=>{box.close();topic[4]()}}
+  }
+  box.querySelectorAll('.topics button').forEach((b,i)=>b.onclick=()=>answer(topics[i]));
+  $('#askSens').onsubmit=e=>{e.preventDefault();answer(topics.find(t=>t[1].test(e.target.elements[0].value.toLowerCase())))};
+  $('#sayHello').onclick=()=>greet(reply,true);$('#closeSens').onclick=()=>box.close();box.showModal();
+ }
+ return {greet,open,stop,button:()=>`<button id="ask" class="plain" aria-haspopup="dialog">${avatar}<span><strong>${esc(hello())}</strong><small id="voiceStatus">Я Сенс. Чем помочь?</small></span>${icon('right')}</button>`};
+})();
 function home(msg){
  showScreen('home');
  const has=!!S.vuln, nx=nextLesson(),p=nx.proto,log=S.log.filter(l=>l.type==='session');
  const cards=Object.keys(PR).map(id=>`<button class="protocol ${id}" data-p="${id}" title="${PR[id].n}">
   <span class="symbols"><span>${icon(id)}</span>${icon('up')}</span><b>${SHORT[id]}</b><span class="caption">${quickText[id]}</span>${wave(id)}</button>`).join('');
  html(`${S.admin&&ADMIN_PW?`<div class="adminbar"><label class="switch"><input aria-label="Предпросмотр" type="checkbox" id="pvTop" ${S.preview?'checked':''}><span></span></label>${S.preview?'Предпросмотр пользователя':'Режим администратора'}</div>`:''}
- ${msg?`<p class="toast" role="status">${esc(msg)}</p>`:''}
+  ${Sens.button()}
+  ${msg?`<p class="toast" role="status">${esc(msg)}</p>`:''}
  <section class="banner"><div class="copy">
  <div class="eyebrow">${icon('spark')}${has?'Урок '+nx.n:'Персональный курс'}</div>
  <h1>${has?esc(metaOf(p).n):'Сенсорный лабиринт'}</h1>
@@ -142,7 +201,8 @@ function home(msg){
  <div class="card"><h3>Динамика пульса</h3><canvas id="dyn" aria-label="Пульс до и после занятий"></canvas><p class="m">Пульс в покое: ${esc(S.base??'—')} уд/мин</p></div></div></section>`:''}
  <footer><button class="plain" id="tour">${icon('guide')} Как это работает</button><span>СНР OS · Исследовательский инструмент</span></footer>`);
  app.classList.add('dashboard');lake??=lakeScene();$('.banner').prepend(lake);
- if(has){radar($('#rad'),S.vuln);dyn($('#dyn'))}
+  $('#ask').onclick=Sens.open;
+  if(has){radar($('#rad'),S.vuln);dyn($('#dyn'))}
  bindDuration(p);
  function bindProtocols(root){root.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>session(b.dataset.p))}
  bindProtocols(app);

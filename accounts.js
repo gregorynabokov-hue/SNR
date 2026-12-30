@@ -147,7 +147,7 @@ const Account=(()=>{
      tx.objectStore('accounts').delete(session.id);tx.objectStore('media').delete(range(session.id));
     });
    }else if(failed&&!confirm('Есть несохранённые изменения. Выйти без сохранения?'))return;
-   session=null;S=null;ADMIN_PW='';$('#mast').hidden=true;app.replaceChildren();
+   Sens.stop();session=null;S=null;ADMIN_PW='';$('#mast').hidden=true;app.replaceChildren();
    db.close();location.reload();
   }catch{alert('Не удалось завершить операцию. Проверьте доступ к хранилищу браузера.')}
   finally{document.body.inert=false}
@@ -165,7 +165,8 @@ const Account=(()=>{
   const input=e.target,f=input.files[0];if(!f)return;
   try{
    const obj=JSON.parse(await f.text());
-   const {state,media}=obj.format?await readBackup(session,obj):{state:restoreState(obj.data||obj)};
+    const {state,media}=obj.format?await readBackup(session,obj):{state:restoreState(obj.data||obj)};
+    if(!state.set.name){const {name,address,voice}=S.set;Object.assign(state.set,{name,address,voice})}
    const question=media?'Заменить историю, настройки и файлы этого аккаунта данными из копии?':'Заменить историю и настройки этого аккаунта данными из старого JSON?';
    if(!input.isConnected||!confirm(question))return;
    document.body.inert=true;
@@ -191,6 +192,13 @@ const Account=(()=>{
   };
  }
  function bind(){
+  $('#identity').onsubmit=async e=>{
+   e.preventDefault();const status=$('#identityStatus'),fields=identityValues();
+   if(!fields){status.textContent='Введите имя.';return}
+   Object.assign(S.set,fields);
+   if(await save(S)){status.textContent='Профиль сохранён';Sens.greet(status)}
+   else status.textContent='Не удалось сохранить профиль.';
+  };
   copy($('#copyId'),session.id);
   $('#logout').onclick=()=>leave();$('#wipe').onclick=()=>leave(true);
   $('#bk1').onclick=async e=>{
@@ -202,7 +210,7 @@ const Account=(()=>{
  }
  function enter(user,state,msg){
   session=user;S=state;$('#mast').hidden=false;history.replaceState({k:'home'},'');
-  initInterface();applyTheme();home(msg);
+  initInterface();applyTheme();home(msg);Sens.greet($('#voiceStatus'));
  }
  function screen(mode){
   const signup=mode==='create',importing=mode==='import';
@@ -213,7 +221,8 @@ const Account=(()=>{
    <div class="auth-caption">Тренировки дыхания<br>и внимания</div></div>
    <div class="auth-form"><h1>${title}</h1>
    <p class="m">${signup?'ID уже присвоен. Придумайте пароль и сохраните его: восстановить пароль невозможно.':importing?'Выберите зашифрованную копию СНР OS и введите пароль от неё. ID сохранится.':'Выберите ID, сохранённый в этом браузере, и введите пароль.'}</p>
-   <form id="authForm">
+    <form id="authForm">
+     ${signup?identityFields({voice:true}):''}
     ${importing?'<label>Файл аккаунта<input type="file" id="accountFile" accept=".json,application/json" required></label>':
     `<label>ID аккаунта<input id="userId" name="username" autocomplete="username" spellcheck="false" value="${id}" ${signup?'readonly':'list="savedIds" required'}></label>
      <datalist id="savedIds">${ids.map(x=>`<option value="${x}"></option>`).join('')}</datalist>`}
@@ -229,7 +238,9 @@ const Account=(()=>{
   lake??=lakeScene();$('.auth-art').prepend(lake);
   app.querySelectorAll('[data-auth]').forEach(b=>b.onclick=()=>screen(b.dataset.auth));
   $('#authForm').onsubmit=async e=>{
-   e.preventDefault();const error=$('#authError'),password=$('#password').value;
+    e.preventDefault();const error=$('#authError'),password=$('#password').value;
+    const fields=signup?identityValues():null;
+    if(signup&&!fields){error.textContent='Введите имя.';return}
    if(signup&&password.length<10){error.textContent='Нужно не менее 10 символов.';return}
    if(signup&&password!==$('#repeat').value){error.textContent='Пароли не совпадают.';return}
    const submit=$('#submitAuth'),caption=submit.innerHTML;
@@ -237,7 +248,8 @@ const Account=(()=>{
    try{
     if(signup){
      const migrate=!!$('#migrate')?.checked,raw=localStorage.getItem(legacyKey);
-     const state=restoreState(!migrate||raw===null?{log:[],scans:[]}:JSON.parse(raw));
+      const state=restoreState(!migrate||raw===null?{log:[],scans:[]}:JSON.parse(raw));
+      Object.assign(state.set,fields);
      const user=await unlock(id,base64(random(16)),password);
      await create(user,state,[],migrate?raw:undefined);
      enter(user,state,'Ваш ID: '+id+'. Скопировать его и сохранить резервную копию можно в настройках.');
