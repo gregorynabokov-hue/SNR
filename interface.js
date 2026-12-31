@@ -176,7 +176,98 @@ const Sens=(()=>{
   $('#askSens').onsubmit=e=>{e.preventDefault();answer(topics.find(t=>t[1].test(e.target.elements[0].value.toLowerCase())))};
   $('#sayHello').onclick=()=>greet(reply,true);$('#closeSens').onclick=()=>box.close();box.showModal();
  }
- return {greet,open,stop,button:()=>`<button id="ask" class="plain" aria-haspopup="dialog">${avatar}<span><strong>${esc(hello())}</strong><small id="voiceStatus">Я Сенс. Чем помочь?</small></span>${icon('right')}</button>`};
+ const waving=avatar.replace('</svg>',`<g class="hand" stroke="#292344" stroke-width="1.5" fill="#bca5ff">
+  <path d="M53 48Q67 59 72 39" fill="none" stroke="#bca5ff" stroke-width="7" stroke-linecap="round"/>
+  <path d="M65 40l-5-8q-1-4 3-3l3 3-2-11q0-4 4-2l2 9V16q2-4 4 0v12l3-10q3-3 4 1l-3 12 4-6q4-1 3 3l-5 12q-7 8-15 0Z"/></g></svg>`);
+ function dock(){
+  const button=document.createElement('button');button.id='ask';button.className='plain';
+  button.setAttribute('aria-label','Спросить Сенса');button.setAttribute('aria-haspopup','dialog');
+  button.title='Спросить Сенса · перетащите, чтобы переместить';button.innerHTML=avatar;
+  document.body.append(button);
+  let drag,moved=false;
+  function place(x,y){
+   button.style.left=clamp(x,6,innerWidth-62)+'px';
+   button.style.top=clamp(y,6,innerHeight-(innerWidth<=800?145:62))+'px';
+  }
+  button.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0)return;
+   const rect=button.getBoundingClientRect();moved=false;
+   drag={x:e.clientX,y:e.clientY,left:rect.left,top:rect.top};button.setPointerCapture(e.pointerId);
+  };
+  button.onpointermove=e=>{
+   if(!drag||!e.isPrimary)return;
+   const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+   if(!moved&&Math.hypot(dx,dy)<6)return;
+   moved=true;place(drag.left+dx,drag.top+dy);
+  };
+  button.onlostpointercapture=()=>{drag=null};
+  button.onclick=e=>{if(!moved||!e.detail)open();moved=false};
+  window.addEventListener('resize',()=>{if(button.style.left)place(button.offsetLeft,button.offsetTop)});
+  return button;
+ }
+ function arrive(){
+  const box=$('#guide'),button=dock();button.hidden=true;
+  box.classList.add('welcome');
+  box.innerHTML=`<button class="plain" id="welcomeSens">${waving}<strong id="guideTitle">${esc(hello())}</strong><span id="voiceStatus">Я Сенс, ваш помощник</span><small>Продолжить ${icon('right')}</small></button>`;
+  box.showModal();greet($('#voiceStatus'));
+  const timer=setTimeout(land,2600);
+  function land(){
+   clearTimeout(timer);box.oncancel=null;
+   const from=box.querySelector('.sens').getBoundingClientRect();
+   box.close();box.classList.remove('welcome');box.replaceChildren();button.hidden=false;
+   const to=button.getBoundingClientRect();
+   const dx=from.left+from.width/2-to.left-to.width/2,dy=from.top+from.height/2-to.top-to.height/2;
+   const first=!S.set.intro?.done;
+   if(first)document.body.inert=true;
+   const next=()=>{if(first){document.body.inert=false;setup()}};
+   if(REDUCE||!button.animate)return next();
+   const flight=button.animate([{transform:`translate(${dx}px,${dy}px) scale(${from.width/to.width})`},{transform:'none'}],{duration:520,easing:'cubic-bezier(.4,0,.2,1)'});
+   flight.onfinish=flight.oncancel=next;
+  }
+  box.oncancel=e=>{e.preventDefault();land()};$('#welcomeSens').onclick=land;
+ }
+ function setup(){
+  const box=$('#guide'),answers={};
+  function finish(skip=false){
+   box.oncancel=null;box.close();box.replaceChildren();
+   S.set.intro={...answers,done:true};save();if(!skip)tour();
+  }
+  function step(n,title,options,choose,description=''){
+   box.innerHTML=`<div class="section-title">${avatar}<span>Знакомство · ${n} из 3</span></div>
+    <h2 id="guideTitle" tabindex="-1">${title}</h2><p class="m">${description}</p>
+    <div class="introChoices">${options.map(label=>`<button class="ghost">${label}</button>`).join('')}</div>
+    <button class="plain" id="skipIntro">Пропустить вопросы и тур</button>`;
+   box.querySelectorAll('.introChoices button').forEach((b,i)=>b.onclick=()=>choose(options[i],i));
+   $('#skipIntro').onclick=()=>finish(true);
+   if(!box.open)box.showModal();$('#guideTitle').focus();
+  }
+  function bluetooth(){
+   step(3,'Можете ли вы подключить измеритель по Bluetooth?',['Да, подключить сейчас','Нет, введу вручную','Настрою позже'],async (answer,i)=>{
+    answers.bluetooth=answer;if(i)return finish();
+    const panel=box.querySelector('.introChoices');
+    panel.innerHTML='<p id="introSensor" role="status"></p><button id="retrySensor">Повторить попытку</button><button id="continueTour" class="ghost">Продолжить без датчика</button>';
+    $('#continueTour').onclick=()=>{answers.bluetooth=HRM.connected()?'Подключён':'Без подключения';finish()};
+    $('#retrySensor').onclick=()=>HRM.connect();
+    await HRM.connect();
+   },'Подойдут датчики с сервисом Heart Rate, например SNR-HR. Если часы не передают пульс, просто введите показание с экрана.');
+   if(HRM.connected()||!navigator.bluetooth){
+    const panel=box.querySelector('.introChoices');
+    panel.innerHTML='<p id="introSensor"></p><button id="continueTour"></button>';
+    $('#continueTour').onclick=()=>{answers.bluetooth=HRM.connected()?'Подключён':'Без подключения';finish()};HRM.render();
+   }
+  }
+  function device(){
+   step(2,'Как вы можете измерять пульс?',['Фитнес-браслет','Часы','Пульсометр или ESP32','Посчитаю вручную','Пока не знаю'],(answer,i)=>{
+    answers.device=answer;
+    if(i<3)return bluetooth();
+    step(3,'Как посчитать пульс без датчика?',['Понятно, перейти к туру','Попробовать Bluetooth'],(_,index)=>index?bluetooth():finish(),
+     'Положите два пальца на запястье со стороны большого пальца. Посчитайте удары за 30 секунд и умножьте на два. Перед уроком также можно включить камеру.');
+   });
+  }
+  box.oncancel=e=>{e.preventDefault();finish(true)};
+  step(1,'Как вы узнали о СНР?',['От знакомых','От специалиста','В социальных сетях','Через поиск','Другое','Не хочу отвечать'],answer=>{answers.source=answer;device()},'Ответы останутся только в вашем профиле.');
+ }
+ return {greet,open,stop,arrive,setup};
 })();
 function home(msg){
  showScreen('home');
@@ -184,7 +275,6 @@ function home(msg){
  const cards=Object.keys(PR).map(id=>`<button class="protocol ${id}" data-p="${id}" title="${PR[id].n}">
   <span class="symbols"><span>${icon(id)}</span>${icon('up')}</span><b>${SHORT[id]}</b><span class="caption">${quickText[id]}</span>${wave(id)}</button>`).join('');
  html(`${S.admin&&ADMIN_PW?`<div class="adminbar"><label class="switch"><input aria-label="Предпросмотр" type="checkbox" id="pvTop" ${S.preview?'checked':''}><span></span></label>${S.preview?'Предпросмотр пользователя':'Режим администратора'}</div>`:''}
-  ${Sens.button()}
   ${msg?`<p class="toast" role="status">${esc(msg)}</p>`:''}
  <section class="banner"><div class="copy">
  <div class="eyebrow">${icon('spark')}${has?'Урок '+nx.n:'Персональный курс'}</div>
@@ -201,7 +291,6 @@ function home(msg){
  <div class="card"><h3>Динамика пульса</h3><canvas id="dyn" aria-label="Пульс до и после занятий"></canvas><p class="m">Пульс в покое: ${esc(S.base??'—')} уд/мин</p></div></div></section>`:''}
  <footer><button class="plain" id="tour">${icon('guide')} Как это работает</button><span>СНР OS · Исследовательский инструмент</span></footer>`);
  app.classList.add('dashboard');lake??=lakeScene();$('.banner').prepend(lake);
-  $('#ask').onclick=Sens.open;
   if(has){radar($('#rad'),S.vuln);dyn($('#dyn'))}
  bindDuration(p);
  function bindProtocols(root){root.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>session(b.dataset.p))}

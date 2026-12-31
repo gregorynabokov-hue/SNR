@@ -1,5 +1,5 @@
 /* Меняйте VER вместе с файлами оболочки. */
-const VER='snr-v1310',FILES=['./','index.html','style.css','interface.css','landscape.js','interface.js','accounts.js','app.js','manifest.json','icon.svg','icon-192.png','icon-512.png'];
+const VER='snr-v1320',FILES=['./','index.html','style.css','interface.css','landscape.js','interface.js','accounts.js','app.js','manifest.json','icon.svg','icon-192.png','icon-512.png'];
 const shell=new Set(FILES.map(name=>new URL(name,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(VER);

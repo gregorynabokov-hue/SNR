@@ -5,8 +5,15 @@ const Account=(()=>{
  const legacyKey='snr_os_v1',format='snr-account-1';
  const alphabet='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
  const random=n=>crypto.getRandomValues(new Uint8Array(n));
- const idPattern=/^SNR(-[0-9A-HJKMNP-TV-Z]{4}){4}$/;
- const newId=()=>'SNR-'+Array.from(random(16),n=>alphabet[n&31]).join('').match(/.{4}/g).join('-');
+ const idPattern=/^(?:SNR(-[0-9A-HJKMNP-TV-Z]{4}){4}|[0-9][0-9A-HJKMNP-TV-Z]{10})$/;
+ const newId=()=>String(random(1)[0]%10)+Array.from(random(10),n=>alphabet[n&31]).join('');
+ const validLogin=name=>/^[\p{L}][\p{L}\p{N}_.-]{2,29}$/u.test(name)&&!idPattern.test(name.toUpperCase());
+ const loginKey=async name=>base64(await crypto.subtle.digest('SHA-256',encode.encode(name.normalize('NFC').toLowerCase())));
+ async function lookup(name){
+  if(idPattern.test(name.toUpperCase()))return name.toUpperCase();
+  const key=await loginKey(name);
+  return read('accounts',s=>s.index('login').getKey(key));
+ }
  const encode=new TextEncoder(),decode=new TextDecoder();
  function bytes(s){
   if(Uint8Array.fromBase64)return Uint8Array.fromBase64(s);
@@ -23,12 +30,13 @@ const Account=(()=>{
  let db,session,ids=[],legacy=false,pending=0,failed=false,tail=Promise.resolve();
  function openDB(){
   return new Promise((resolve,reject)=>{
-   const r=indexedDB.open('snr-lib',2);
+   const r=indexedDB.open('snr-lib',3);
    r.onupgradeneeded=()=>{
     const db=r.result;
     if(!db.objectStoreNames.contains('files'))db.createObjectStore('files',{keyPath:'id'});
-    db.createObjectStore('accounts',{keyPath:'id'});
-    db.createObjectStore('media',{keyPath:['owner','id']});
+    const accounts=db.objectStoreNames.contains('accounts')?r.transaction.objectStore('accounts'):db.createObjectStore('accounts',{keyPath:'id'});
+    accounts.createIndex('login','login',{unique:true});
+    if(!db.objectStoreNames.contains('media'))db.createObjectStore('media',{keyPath:['owner','id']});
    };
    r.onblocked=()=>storageNotice('Закройте другие вкладки СНР OS, чтобы завершить обновление.');
    r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();resolve(r.result)};
@@ -64,8 +72,11 @@ const Account=(()=>{
  const archiveField=rows=>'backup:'+JSON.stringify(rows.map(r=>[r.id,r.meta.iv,r.body.iv]));
  async function profile(user,state,field='profile'){
   const {admin,preview,...data}=state;
+  const username=state.set.username;
   const box=await seal(user,field,encode.encode(JSON.stringify(data)));
-  return {format,id:user.id,salt:user.salt,iv:box.iv,data:base64(box.data)};
+  const record={format,id:user.id,salt:user.salt,iv:box.iv,data:base64(box.data)};
+  if(field==='profile'&&username)record.login=await loginKey(username);
+  return record;
  }
  async function unpack(user,box,field='profile'){
   const plain=await unseal(user,field,{iv:box.iv,data:bytes(box.data)});
@@ -166,6 +177,7 @@ const Account=(()=>{
   try{
    const obj=JSON.parse(await f.text());
     const {state,media}=obj.format?await readBackup(session,obj):{state:restoreState(obj.data||obj)};
+    state.set.username=S.set.username;
     if(!state.set.name){const {name,address,voice}=S.set;Object.assign(state.set,{name,address,voice})}
    const question=media?'Заменить историю, настройки и файлы этого аккаунта данными из копии?':'Заменить историю и настройки этого аккаунта данными из старого JSON?';
    if(!input.isConnected||!confirm(question))return;
@@ -194,10 +206,17 @@ const Account=(()=>{
  function bind(){
   $('#identity').onsubmit=async e=>{
    e.preventDefault();const status=$('#identityStatus'),fields=identityValues();
-   if(!fields){status.textContent='Введите имя.';return}
+    if(!fields){status.textContent='Введите имя.';return}
+    const username=$('#profileLogin').value.trim().normalize('NFC');
+    if(username!==S.set.username){
+     if(!validLogin(username)){status.textContent='Логин: 3–30 символов, начните с буквы. Допустимы буквы, цифры, точка, дефис и подчёркивание.';return}
+     const owner=await lookup(username);
+     if(owner&&owner!==session.id){status.textContent='Этот логин уже занят в браузере.';return}
+    }
+    const previous=S.set.username;S.set.username=username;
    Object.assign(S.set,fields);
    if(await save(S)){status.textContent='Профиль сохранён';Sens.greet(status)}
-   else status.textContent='Не удалось сохранить профиль.';
+   else {S.set.username=previous;status.textContent='Не удалось сохранить профиль.'}
   };
   copy($('#copyId'),session.id);
   $('#logout').onclick=()=>leave();$('#wipe').onclick=()=>leave(true);
@@ -210,21 +229,21 @@ const Account=(()=>{
  }
  function enter(user,state,msg){
   session=user;S=state;$('#mast').hidden=false;history.replaceState({k:'home'},'');
-  initInterface();applyTheme();home(msg);Sens.greet($('#voiceStatus'));
+  initInterface();applyTheme();home(msg);Sens.arrive();
  }
  function screen(mode){
   const signup=mode==='create',importing=mode==='import';
   const title=signup?'Новый аккаунт':importing?'Восстановление':'Вход в аккаунт';
-  const id=signup?newId():ids.length===1?ids[0]:'';
+  const id=signup?newId():'';
   app.dataset.page='auth';
   html(`<div class="auth-box"><div class="auth-art"><div class="brand">${$('#brand').innerHTML}</div>
    <div class="auth-caption">Тренировки дыхания<br>и внимания</div></div>
    <div class="auth-form"><h1>${title}</h1>
-   <p class="m">${signup?'ID уже присвоен. Придумайте пароль и сохраните его: восстановить пароль невозможно.':importing?'Выберите зашифрованную копию СНР OS и введите пароль от неё. ID сохранится.':'Выберите ID, сохранённый в этом браузере, и введите пароль.'}</p>
+    <p class="m">${signup?'Придумайте логин и пароль. ID присвоится автоматически. Восстановить пароль невозможно.':importing?'Выберите зашифрованную копию СНР OS и введите пароль от неё. ID сохранится.':'Введите логин или выберите ID из списка этого браузера.'}</p>
     <form id="authForm">
      ${signup?identityFields({voice:true}):''}
     ${importing?'<label>Файл аккаунта<input type="file" id="accountFile" accept=".json,application/json" required></label>':
-    `<label>ID аккаунта<input id="userId" name="username" autocomplete="username" spellcheck="false" value="${id}" ${signup?'readonly':'list="savedIds" required'}></label>
+     `<label>${signup?'Логин':'Логин или ID'}<input id="userId" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required ${signup?'maxlength="30" placeholder="Например, alex_77"':'list="savedIds"'}></label>
      <datalist id="savedIds">${ids.map(x=>`<option value="${x}"></option>`).join('')}</datalist>`}
     <label>Пароль<input id="password" type="password" autocomplete="${signup?'new':'current'}-password" placeholder="${signup?'Минимум 10 символов':'Введите пароль'}" required></label>
     ${signup?`<label>Повторите пароль<input id="repeat" type="password" autocomplete="new-password" required></label>
@@ -232,7 +251,7 @@ const Account=(()=>{
     <p id="authError" role="alert"></p><button id="submitAuth">${signup?'Создать аккаунт':importing?'Восстановить и войти':'Войти'} ${icon('right')}</button>
    </form>
    <div class="auth-links">${!signup?'<button class="plain" data-auth="create">Создать аккаунт</button>':''}
-   ${mode!=='login'&&ids.length?'<button class="plain" data-auth="login">Войти по ID</button>':''}
+    ${mode!=='login'&&ids.length?'<button class="plain" data-auth="login">Войти по логину или ID</button>':''}
    ${!importing?'<button class="plain" data-auth="import">Восстановить из файла</button>':''}</div>
    <p class="private-note">${icon('lock')}<span>Данные зашифрованы в этом браузере. Приложение не передаёт их в ИИ.</span></p></div></div>`);
   lake??=lakeScene();$('.auth-art').prepend(lake);
@@ -240,29 +259,35 @@ const Account=(()=>{
   $('#authForm').onsubmit=async e=>{
     e.preventDefault();const error=$('#authError'),password=$('#password').value;
     const fields=signup?identityValues():null;
+    const login=$('#userId')?.value.trim().normalize('NFC');
+    if(signup&&!validLogin(login)){error.textContent='Логин: 3–30 символов, начните с буквы. Допустимы буквы, цифры, точка, дефис и подчёркивание.';return}
     if(signup&&!fields){error.textContent='Введите имя.';return}
    if(signup&&password.length<10){error.textContent='Нужно не менее 10 символов.';return}
    if(signup&&password!==$('#repeat').value){error.textContent='Пароли не совпадают.';return}
    const submit=$('#submitAuth'),caption=submit.innerHTML;
    error.textContent='';submit.textContent='Открываем…';app.inert=true;
    try{
-    if(signup){
+     if(signup){
+      if(await lookup(login)){error.textContent='Этот логин уже занят в браузере.';return}
      const migrate=!!$('#migrate')?.checked,raw=localStorage.getItem(legacyKey);
       const state=restoreState(!migrate||raw===null?{log:[],scans:[]}:JSON.parse(raw));
-      Object.assign(state.set,fields);
+      Object.assign(state.set,fields,{username:login});
      const user=await unlock(id,base64(random(16)),password);
      await create(user,state,[],migrate?raw:undefined);
      enter(user,state,'Ваш ID: '+id+'. Скопировать его и сохранить резервную копию можно в настройках.');
     }else{
-     const record=importing?JSON.parse(await $('#accountFile').files[0].text()):await read('accounts',s=>s.get($('#userId').value.trim().toUpperCase()));
+     const key=importing?null:await lookup(login);
+     const record=importing?JSON.parse(await $('#accountFile').files[0].text()):key&&await read('accounts',s=>s.get(key));
      if(record?.format!==format||!idPattern.test(record.id)){
-      error.textContent=importing?'Нужна зашифрованная копия аккаунта. Старый JSON можно импортировать в настройках после регистрации.':'Такого ID нет в этом браузере. Для переноса выберите «Восстановить из файла».';return;
+      error.textContent=importing?'Нужна зашифрованная копия аккаунта. Старый JSON можно импортировать в настройках после регистрации.':'Такого логина или ID нет в этом браузере. Для переноса выберите «Восстановить из файла».';return;
      }
      if(importing&&ids.includes(record.id)){error.textContent='Этот ID уже есть в браузере. Войдите по ID и восстановите копию в настройках.';return}
      const user=await unlock(record.id,record.salt,password);
      const {state,media}=importing?await readBackup(user,record):{state:await unpack(user,record)};
+     const conflict=importing&&state.set.username&&await lookup(state.set.username);
+     if(conflict)state.set.username='';
      if(importing)await create(user,state,media);else user.iv=record.iv;
-     enter(user,state,importing?'Аккаунт восстановлен.':'');
+     enter(user,state,conflict?`Логин занят. Вход по ID ${user.id}. Задайте другой логин в настройках.`:importing?'Аккаунт восстановлен.':'');
     }
    }catch(err){
     error.textContent=err.name==='QuotaExceededError'?'Недостаточно места в браузере. Освободите место и повторите.':signup?

@@ -5,7 +5,7 @@
 let ADMIN_PW='';
 const isAdmin=()=>!!(S.admin&&ADMIN_PW&&!S.preview);
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const APP_VER='13.1.0';const BASES=['shield','booster','peak','reset','custom'];
+const APP_VER='13.2.0';const BASES=['shield','booster','peak','reset','custom'];
 const baseName=b=>PR[b]?PR[b].n:'Собственный протокол';const SHARED_API='https://snr-os-scenario.gregorynabokov.workers.dev';const PROBE=30;
 let S=null;
 function storageNotice(text){const el=document.querySelector('#storageStatus');el.hidden=!text;el.textContent=text}
@@ -20,11 +20,16 @@ function restoreState(d){
  const set={vol:d.set?.vol??.8,vib:d.set?.vib??1,theme:d.set?.theme,minutes:d.set?.minutes};
  for(const key of ['name','address'])set[key]=typeof d.set?.[key]==='string'?d.set[key].trim().slice(0,60):'';
  set.voice=d.set?.voice===true;
+ set.username=typeof d.set?.username==='string'?d.set.username:'';
+ if(d.set?.intro?.done===true){
+  set.intro={done:true};
+  for(const k of ['source','device','bluetooth'])if(typeof d.set.intro[k]==='string')set.intro[k]=d.set.intro[k].slice(0,60);
+ }
  if(![1,3,5].includes(set.minutes))set.minutes=1;
  if(!Number.isFinite(set.vol)||set.vol<0||set.vol>1)set.vol=.8;
  // Переносим только данные приложения: старые чаты, адреса сервисов и права администратора в профиль не попадают.
- const state={base:null,hr:[],disc:[],vuln:null,plan:null,done:{},cam:false,courses:d.courses||[],set,lv:{shield:.15,booster:.3,peak:.3,...d.lv}};
- for(const key of ['base','hr','disc','vuln','plan','done','cam','courseStart','log','scans','tests','pub','pubFiles','library','schedule']){
+ const state={base:null,hr:[],disc:[],vuln:null,plan:null,done:{},courses:d.courses||[],set,lv:{shield:.15,booster:.3,peak:.3,...d.lv}};
+ for(const key of ['base','hr','disc','vuln','plan','done','courseStart','log','scans','tests','pub','pubFiles','library','schedule']){
   if(d[key]!=null)state[key]=d[key];
  }
  const axes=v=>v?.length===4?[v[0],v[1],v[3]]:v;
@@ -116,6 +121,12 @@ const R={buf:[],generation:0,
 /* Bluetooth LE: стандартный сервис Heart Rate (0x180D / 0x2A37). Chrome на Android и ПК. */
 const HRM={dev:null,last:null,busy:false,ready:false,message:'Не подключён',
  render(){
+  if($('#introSensor')){
+   $('#introSensor').textContent=navigator.bluetooth?this.status():'В этом браузере Bluetooth недоступен. Вводите пульс вручную или откройте сайт в Chrome на ПК или Android.';
+   if($('#retrySensor'))$('#retrySensor').hidden=this.busy||this.connected();
+   $('#continueTour').disabled=this.busy;
+   $('#continueTour').textContent=this.connected()?'Перейти к туру':'Продолжить без датчика';
+  }
   const control=$('#bc');if(!control)return;
   control.disabled=this.busy||!navigator.bluetooth;
   control.textContent=this.busy?'Подключение…':this.connected()?'Отключить':'Подключить датчик';
@@ -181,7 +192,7 @@ function pulseForm(title,withDisc,cb,pre){
  html(`<h2>${esc(title)}</h2><form class="card measure" novalidate>
  <p class="m">${pre?'Проверьте значение с датчика (медиана).':'Введите показание часов или посчитайте удары за 30 секунд и умножьте на два.'}</p>
  <label for="hr">Пульс, уд/мин</label><input id="hr" type="number" inputmode="numeric" placeholder="Например, 72" min="40" max="200" required value="${pre??''}" aria-describedby="st">
- ${HRM.connected()?'<button type="button" id="bl" class="ghost">Взять с датчика</button>':''}${S.cam?'<button type="button" id="cam" class="ghost">Измерить камерой (15 с)</button>':''}
+  ${HRM.connected()?'<button type="button" id="bl" class="ghost">Взять с датчика</button>':''}${practice?.camera?'<button type="button" id="cam" class="ghost">Измерить камерой (15 с)</button>':''}
  ${withDisc?discomfort():''}<p id="st" role="status" class="m"></p><button id="ok">Дальше</button></form><button id="leave" class="ghost">Прервать</button>`);
  $('#leave').onclick=()=>cancelPractice();
 
@@ -208,7 +219,18 @@ const SETUP=[
  len=>{const g=A.crowd(),t=A.ctx.currentTime;g.gain.setValueAtTime(.05,t);g.gain.linearRampToValueAtTime(.7,t+len);
   A.every(()=>{if(g.mod)g.mod.gain.setTargetAtTime(.25+Math.random()*.75,A.ctx.currentTime,.09)},170)},
  ()=>{},
- len=>{const t0=performance.now();let hi=0;(function tk(){if(!A.alive)return;A.tock(hi^=1?.22:.14);A.timers.push(setTimeout(tk,1000*60/(60+120*Math.min(1,(performance.now()-t0)/1000/len))))})()}];
+ len=>{
+  const start=A.ctx.currentTime;let high=false;
+  function clock(){
+   if(!A.alive)return;
+   const elapsed=A.ctx.currentTime-start;if(elapsed>=len)return;
+   high=!high;
+   A.tock(high?.22:.16);
+   A.tone(high?1250:830,.065,.09,'triangle');
+   A.timers.push(setTimeout(clock,1000/(1+2*elapsed/len)));
+  }
+  clock();
+ }];
 
 async function runVisualProbe(len,signal){
  A.init();
@@ -292,7 +314,7 @@ const SET={
  booster(c){const n=A.noise('white'),f=A.filt('bandpass',1600,.6),g=A.gain(.08);n.connect(f);f.connect(g);
   const ch=[[220,261.6,329.6],[174.6,220,261.6],[196,261.6,329.6],[196,246.9,293.7]];let k=0;const cd=()=>ch[k++%4].forEach(fr=>A.tone(fr,6,.035));cd();A.every(cd,6000);
   A.every(()=>A.tone(2000+Math.random()*1500,.1,.03),2500);reaction(c)},
- peak(c){const g=A.crowd();g.gain.value=.25+c.lvl*.4;A.every(()=>A.click(.06),2000);let h=0;A.every(()=>A.tock(h^=1?.22:.14),1000);math(c)},
+  peak(c){const g=A.crowd();g.gain.value=.25+c.lvl*.4;A.every(()=>A.click(.06),2000);let h=false;A.every(()=>{h=!h;A.tock(h?.22:.14)},1000);math(c)},
  async reset(c){const orb=$('#orb'),lb=$('#lbl'),st=Math.max(66,c.pre),x=A.ctx,mk=(f,pan)=>{const o=x.createOscillator(),p=x.createStereoPanner(),g=A.gain(.05);o.frequency.value=f;p.pan.value=pan;o.connect(p);p.connect(g);o.start();A.nodes.push(o);return o};
   mk(200,-1);const rr=mk(212,1),n=A.noise('brown');n.connect(A.gain(.05));const t0=Date.now(); // бинауральный бит 12→6 Гц (наушники)
   while(c.alive){const e=Math.min(1,(Date.now()-t0)/(c.length*1000)),bpm=st+(60-st)*e,p=60/bpm;rr.frequency.setTargetAtTime(206+6*(1-e),x.currentTime,.1);
@@ -319,12 +341,15 @@ function brief(p,test){showScreen('home');const b=metaOf(p);
  html(`${test?'<p class="toast">Тестовый запуск: не учитывается в статистике, уроках и расписании.</p>':''}<div class="run-head">${ICON[b.base]||''}<button id="back" class="plain">На главную ${icon('right')}</button></div>
  <h2>${esc(b.n)}</h2><p class="m">${esc(b.short||'')}</p>
  <div class="section-title"><h3>Длительность</h3>${PR[p]?durationPicker():duration(p)+' мин'}</div>
+ <section class="card"><h3>Использовать камеру для измерения пульса?</h3>
+ <label class="row"><span class="switch"><input type="checkbox" id="lessonCamera" ${HRM.connected()?'disabled':''}><span></span></span> Включить на этот урок</label>
+ <p class="m">${HRM.connected()?'Подключён Bluetooth-датчик. Камера не нужна.':'По умолчанию — ручной ввод. Камера оценивает пульс по лицу, результат может быть неточным. Видео обрабатывается на устройстве и не сохраняется.'}</p></section>
  <div class="card hero"><h3>${intro.title}</h3>${intro.intro.map(x=>`<p>${esc(x)}</p>`).join('')}</div>
  <div class="card"><h2>Как проходить</h2><ol class="steps">${b.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></div>
  <button id="go">Начать</button>`);
  bindDuration(p);
 
- $('#back').onclick=()=>home();$('#go').onclick=()=>sessionRun(p,test);
+  $('#back').onclick=()=>home();$('#go').onclick=()=>sessionRun(p,test,$('#lessonCamera').checked);
 }
 function withPre(p,cb){
  if(!HRM.connected())return pulseForm(metaOf(p).n+': пульс до',false,cb);
@@ -338,7 +363,8 @@ function discForm(post,cb){
  html(`<h2>Как вы себя чувствуете?</h2><p class="m">Пульс после сессии записан с датчика: ${post} уд/мин.</p>${discomfort()}<button id="ok">Дальше</button><button id="leave" class="ghost">Прервать</button>`);
  $('#leave').onclick=()=>cancelPractice();
  $('#ds').oninput=e=>$('#dv').textContent=e.target.value;$('#ok').onclick=()=>cb(post,+$('#ds').value)}
-function sessionRun(p,test){const signal=beginPractice(),base=metaOf(p).base,cust=PR[p]?null:findCustom(p);
+function sessionRun(p,test,camera=false){const signal=beginPractice(),base=metaOf(p).base,cust=PR[p]?null:findCustom(p);
+ const useCamera=practice.camera=camera&&!HRM.connected();
  try{A.init()}catch{return cancelPractice('Звук недоступен. Проверьте настройки браузера.')}
  withPre(p,pre=>{if(signal.aborted)return;const LEN=duration(p)*60;const orbOn=PR[base]?PR[base].orb:!!(cust&&(cust.sound||[]).includes('дыхание'));
   const c={p:base,length:LEN,pid:p,test:!!test,custom:cust?cust.id:null,pre,alive:true,lvl:S.lv[base]??.2,eases:0,auto:0,res:{}};
@@ -352,14 +378,14 @@ function sessionRun(p,test){const signal=beginPractice(),base=metaOf(p).base,cus
 
   c.hrs=[];c.gaps=0;
   const hrl=$('#hrl');
-  const tick=()=>{if(!c.alive)return;const sec=Math.round((Date.now()-t0)/1000),ble=HRM.fresh(),b=ble??(S.cam&&!HRM.connected()?R.bpm():null),src=ble?'ble':'cam';ecgPush(c,b);
+   const tick=()=>{if(!c.alive)return;const sec=Math.round((Date.now()-t0)/1000),ble=HRM.fresh(),b=ble??(useCamera&&!HRM.connected()?R.bpm():null),src=ble?'ble':'cam';ecgPush(c,b);
     if(b)c.lastOk=Date.now();else if(Date.now()-(c.lastOk||t0)>20000){window.__abort&&window.__abort('Урок остановлен: датчик не передаёт пульс. Проверьте контакт и начните заново.');return}
    if(b){c.hrs.push([sec,b,src]);hrl.textContent='Пульс: '+b+' уд/мин'+(ble?' (датчик)':'');
     if(S.base&&b>S.base*1.15&&base!=='reset'&&c.hrs.length>3){c.lvl*=.85;c.auto++;c.apply?.()}}
    else{c.gaps++;hrl.textContent='Пульс: нет сигнала'+(HRM.connected()?' от датчика':', смотрите в камеру')}};
   const start=()=>{c.samp=setInterval(tick,1500)}; // запись каждые 1,5 с
   if(HRM.connected()){hrl.textContent='Пульс: датчик подключён';start()}
-  else if(S.cam)R.start().then(()=>{if(!c.alive)return;hrl.textContent='Пульс: сбор данных…';start()}).catch(()=>{if(!c.alive)return;R.stop();hrl.textContent='Камера недоступна. Введите пульс после занятия вручную.'});
+   else if(useCamera)R.start().then(()=>{if(!c.alive)return;hrl.textContent='Пульс: сбор данных…';start()}).catch(()=>{if(!c.alive)return;R.stop();hrl.textContent='Камера недоступна. Введите пульс после занятия вручную.'});
   else{hrl.textContent='Пульс до занятия: '+pre+' уд/мин';$('#ecg').hidden=true}
 
   setTimeout(()=>{if(c.alive){(SET[base]||SET.custom)(c);if(cust)startLayers(cust)}},50); // orb: старт с scale(.45) из CSS
@@ -540,7 +566,7 @@ function settings(){showScreen('set');html(`<h2>Настройки</h2>
  <div class="account-id"><span>ID: <strong>${Account.id}</strong></span><button class="plain" id="copyId">Скопировать ID</button></div>
  <p class="m">Для входа на другом устройстве сохраните зашифрованную копию. Для её открытия понадобится ваш пароль.</p>
  <div class="row"><button id="bk1">Сохранить копию</button><button class="ghost" id="logout">Выйти из аккаунта</button></div></section>
- <form class="card identity" id="identity"><h3>Профиль и Сенс</h3>${identityFields(S.set)}
+ <form class="card identity" id="identity"><h3>Профиль и Сенс</h3><label>Логин<input type="text" id="profileLogin" maxlength="30" autocomplete="off" value="${esc(S.set.username)}"></label>${identityFields(S.set)}
  <div class="row"><button>Сохранить профиль</button><span role="status" id="identityStatus"></span></div></form>
  <div class="card"><h3>Длительность базовых уроков</h3>${durationPicker()}<label for="vol">Громкость: <b id="vv">${Math.round(S.set.vol*100)}</b>%</label><input id="vol" type="range" min="10" max="100" value="${S.set.vol*100}">
 
@@ -549,8 +575,7 @@ function settings(){showScreen('set');html(`<h2>Настройки</h2>
  <details class="card"><summary>Датчик пульса (Bluetooth)</summary><p class="m" id="bst"></p>
  <div class="row"><button id="bc"></button></div>
  <p class="m">В Chrome на ПК или Android выберите строку SNR-HR (ESP32) или другой датчик Heart Rate, затем нажмите «Подключить». Надпись «подключено» в окне браузера ещё не означает, что сайт получает пульс.</p></details>
- <details class="card"><summary>Экспериментальные функции</summary><p class="m">Работают нестабильно, точность не проверена. Данные могут быть неверными.</p>
- <label><input type="checkbox" id="cm" ${S.cam?'checked':''}> Измерение пульса камерой: кнопка в формах и запись во время сессий</label></details>
+  <button id="setupAgain" class="ghost">Повторить знакомство с Сенсом</button>
  <details class="card"><summary>Тема</summary><div class="row"><button id="th1" class="${S.set.theme==='light'?'ghost':''}">Тёмная</button><button id="th2" class="${S.set.theme==='light'?'':'ghost'}">Светлая</button></div></details>
  <details class="card"><summary>Восстановление данных</summary><p class="m">Зашифрованная копия включает историю, настройки, протоколы и локальные файлы библиотеки. Здесь можно восстановить копию этого аккаунта или импортировать старый JSON.</p>
  <div class="row"><button id="bk2" class="ghost">Восстановить из файла</button></div>
@@ -589,7 +614,8 @@ function settings(){showScreen('set');html(`<h2>Настройки</h2>
   catch{status.textContent='Не удалось загрузить каталог. Проверьте соединение.'}finally{button.disabled=false}
  };
  $('#vol').oninput=e=>{S.set.vol=e.target.value/100;$('#vv').textContent=e.target.value;save()};
-  $('#vb').onchange=e=>{S.set.vib=+e.target.checked;save()};$('#cm').onchange=e=>{S.cam=e.target.checked;save()};
+   $('#vb').onchange=e=>{S.set.vib=+e.target.checked;save()};
+  $('#setupAgain').onclick=Sens.setup;
  $('#ob').onclick=tour;
  updateThemeButtons();
  $('#th1').onclick=()=>{S.set.theme='dark';save();applyTheme();updateThemeButtons()};
@@ -622,7 +648,7 @@ let swX=0,swY=0,swT=0;
 document.addEventListener('touchstart',e=>{const t=e.touches[0];swX=t.clientX;swY=t.clientY;swT=Date.now()},{passive:true});
 document.addEventListener('touchend',e=>{
  if(!S||document.body.classList.contains('run'))return;
- if(e.target.closest('input,textarea,select,canvas,.switch,.sc,dialog'))return;
+ if(e.target.closest('input,textarea,select,canvas,.switch,.sc,dialog,#ask'))return;
  const t=e.changedTouches[0],dx=t.clientX-swX,dy=t.clientY-swY;
  if(Math.abs(dx)<70||Math.abs(dy)>60||Date.now()-swT>700)return;
  const btns=[...document.querySelectorAll('#tabs button')].filter(b=>!b.hidden);
